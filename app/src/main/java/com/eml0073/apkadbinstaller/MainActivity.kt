@@ -109,6 +109,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildUi() {
+        host = field("Ej. 192.168.1.20")
+        pairPort = field("Ej. 37123")
+        code = field("Código de 6 dígitos")
+        connectPort = field("Ej. 42123")
+        selected = TextView(this).apply { text = "Ningún APK seleccionado" }
+        deleteAfter = CheckBox(this)
+
         window.statusBarColor = Color.rgb(10, 15, 29)
         window.navigationBarColor = Color.rgb(10, 15, 29)
         window.decorView.systemUiVisibility = 0
