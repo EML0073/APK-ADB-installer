@@ -9,6 +9,12 @@ android {
     namespace = "com.eml0073.apkadbinstaller"
     compileSdk = 35
 
+    packaging {
+        resources {
+            excludes += "META-INF/versions/17/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
