@@ -212,6 +212,7 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(7), 0, dp(5))
         })
         addAction(connectionCard, "Detectar este móvil automáticamente") { discoverLocalAdb() }
+        addAction(connectionCard, "Buscar otros móviles en la red") { discoverNetworkAdb() }
         addInput(connectionCard, "Dirección IP (detección automática)", host)
         addInput(connectionCard, "Puerto de emparejamiento", pairPort)
         addInput(connectionCard, "Código de 6 dígitos", code)
@@ -386,6 +387,96 @@ class MainActivity : ComponentActivity() {
                 report("No se encontró el servicio ADB de este móvil. Comprueba que Depuración inalámbrica está activada y que la pantalla de emparejamiento está abierta. Si el fabricante no anuncia el servicio local por mDNS, Android no permite obtener ese puerto automáticamente desde una app normal.")
             } else {
                 report("Detección terminada. ${result.joinToString(" y ")}. Introduce el código que muestra Android y pulsa Emparejar si aún no lo has hecho.")
+            }
+        }
+    }
+
+    private fun discoverNetworkAdb() {
+        stopLocalDiscovery()
+        val manager = getSystemService(Context.NSD_SERVICE) as NsdManager
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifi.createMulticastLock("APKInstallerNetworkDiscovery").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+
+        // Cada dirección puede anunciar un servicio de emparejamiento y otro de conexión.
+        val devices = linkedMapOf<String, MutableMap<String, Int>>()
+        report("Buscando móviles Android con Depuración inalámbrica en esta red…")
+
+        fun discover(type: String, portKey: String) {
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(serviceType: String) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    report("No se pudo iniciar la búsqueda de dispositivos (código $errorCode).")
+                    try { manager.stopServiceDiscovery(this) } catch (_: Exception) {}
+                }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    try { manager.stopServiceDiscovery(this) } catch (_: Exception) {}
+                }
+                override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (!serviceInfo.serviceType.contains(type)) return
+                    try {
+                        manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(info: NsdServiceInfo) {
+                                val address = info.host?.hostAddress?.substringBefore("%") ?: return
+                                if (address.contains(":")) return // La conexión TLS ADB de esta versión usa IPv4.
+                                synchronized(devices) {
+                                    val ports = devices.getOrPut(address) { linkedMapOf() }
+                                    ports[portKey] = info.port
+                                }
+                            }
+                        })
+                    } catch (_: Exception) {}
+                }
+            }
+            discoveryListeners.add(listener)
+            try {
+                manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+            } catch (e: Exception) {
+                report("Error buscando servicios ADB: ${e.message}")
+            }
+        }
+
+        discover("_adb-tls-pairing._tcp.", "pair")
+        discover("_adb-tls-connect._tcp.", "connect")
+
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(12000)
+            stopLocalDiscovery()
+            val snapshot = synchronized(devices) {
+                devices.map { (address, ports) -> address to ports.toMap() }
+            }
+            if (snapshot.isEmpty()) {
+                report("No se encontraron móviles. Comprueba que están en la misma Wi-Fi y que tienen activada Depuración inalámbrica. Algunos routers aíslan los dispositivos y pueden impedir que se detecten.")
+                return@launch
+            }
+
+            val options = snapshot.map { (address, ports) ->
+                buildString {
+                    append(address)
+                    append("  ·  ")
+                    append(ports["pair"]?.let { "Emparejamiento $it" } ?: "Sin puerto de emparejamiento")
+                    append("  ·  ")
+                    append(ports["connect"]?.let { "ADB $it" } ?: "Sin puerto ADB")
+                }
+            }.toTypedArray()
+
+            runOnUiThread {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Dispositivos encontrados (${snapshot.size})")
+                    .setItems(options) { _, which ->
+                        val (address, ports) = snapshot[which]
+                        host.setText(address)
+                        ports["pair"]?.let { pairPort.setText(it.toString()) }
+                        ports["connect"]?.let { connectPort.setText(it.toString()) }
+                        report("Dispositivo seleccionado: $address. Si aún no está emparejado, introduce el código que muestra ese móvil.")
+                    }
+                    .setNegativeButton("Cerrar", null)
+                    .show()
             }
         }
     }
