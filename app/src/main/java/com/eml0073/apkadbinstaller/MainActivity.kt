@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
                 report("Emparejando por ADB TLS en $address:$port…")
                 val result=AdbClient.pairTls(address, port, pin, keyProvider)
                 if (result.isSuccess) {
-                    host.setText(address)
+                    runOnUiThread { host.setText(address) }
                     saveDevice(address, connectPort.text.toString().toIntOrNull())
                     report("Emparejamiento correcto. Dispositivo y clave guardados. La próxima vez no necesitarás el código si Android mantiene la autorización. Ahora usa el puerto principal de Depuración inalámbrica.")
                 } else {
@@ -547,7 +547,7 @@ class MainActivity : ComponentActivity() {
             try {
                 report("Conectando por ADB TLS a $address:$port…")
                 AdbClient.connectTls(address, port, keyProvider).use { client ->
-                    host.setText(address)
+                    runOnUiThread { host.setText(address) }
                     saveDevice(address, port)
 
                     val pfd=contentResolver.openFileDescriptor(uri, "r") ?: error("No se puede leer el archivo")
