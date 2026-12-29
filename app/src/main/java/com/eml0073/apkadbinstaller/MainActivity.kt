@@ -1,10 +1,14 @@
 package com.eml0073.apkadbinstaller
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.*
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
@@ -59,41 +63,214 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun field(hintText: String): EditText = EditText(this).apply {
         hint = hintText
         setSingleLine(true)
-        textSize = 16f
-        setPadding(24, 12, 24, 12)
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.rgb(137, 151, 178))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = GradientDrawable().apply {
+            setColor(Color.rgb(31, 42, 64))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.rgb(54, 69, 98))
+        }
+    }
+
+    private fun label(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(Color.rgb(172, 187, 215))
+        setPadding(0, dp(12), 0, dp(6))
+    }
+
+    private fun heading(value: String, size: Float = 19f): TextView = TextView(this).apply {
+        text = value
+        textSize = size
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.rgb(244, 247, 255))
+    }
+
+    private fun buttonStyle(button: Button, primary: Boolean = false) {
+        button.text = button.text.toString()
+        button.textSize = 15f
+        button.setTypeface(button.typeface, Typeface.BOLD)
+        button.isAllCaps = false
+        button.setTextColor(if (primary) Color.rgb(13, 19, 38) else Color.rgb(226, 233, 250))
+        button.background = GradientDrawable().apply {
+            setColor(if (primary) Color.rgb(145, 164, 255) else Color.rgb(39, 53, 79))
+            cornerRadius = dp(14).toFloat()
+            if (!primary) setStroke(dp(1), Color.rgb(65, 82, 116))
+        }
+        button.minimumHeight = dp(50)
+        button.setPadding(dp(18), dp(10), dp(18), dp(10))
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 24, 28, 24)
+        window.statusBarColor = Color.rgb(10, 15, 29)
+        window.navigationBarColor = Color.rgb(10, 15, 29)
+        window.decorView.systemUiVisibility = 0
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(10, 15, 29))
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(20))
         }
-        val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun heading(t: String) { content.addView(TextView(this).apply { text=t; textSize=21f; setPadding(0,20,0,8) }) }
-        host = field("IP del dispositivo, por ejemplo 192.168.1.20")
-        pairPort = field("Puerto de emparejamiento")
-        code = field("Código de emparejamiento")
-        connectPort = field("Puerto de depuración inalámbrica")
-        selected = TextView(this).apply { text="Ningún APK seleccionado"; textSize=14f; setPadding(0,12,0,12) }
-        status = TextView(this).apply { text="Preparado. Activa Depuración inalámbrica en Android."; textSize=14f; setPadding(0,18,0,18) }
-        deleteAfter = CheckBox(this).apply { text="Eliminar el APK original después de instalarlo correctamente"; isChecked=false }
-        heading("APK Installer")
-        content.addView(TextView(this).apply { text="Instalación directa mediante ADB inalámbrico TLS. La aplicación puede abrirse sin conexión."; textSize=14f })
-        heading("1. Emparejar ADB")
-        content.addView(host); content.addView(pairPort); content.addView(code)
-        content.addView(Button(this).apply { text="Emparejar"; setOnClickListener { pair() } })
-        heading("2. Instalar APK")
-        content.addView(connectPort)
-        content.addView(Button(this).apply { text="Elegir APK"; setOnClickListener { picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) } })
-        content.addView(selected); content.addView(deleteAfter)
-        content.addView(Button(this).apply { text="Instalar mediante ADB"; setOnClickListener { install() } })
-        heading("Estado")
-        content.addView(status)
-        scroll.addView(content); root.addView(scroll); setContentView(root)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(24), dp(22), dp(28))
+        }
+
+        fun addSpace(height: Int = 14) {
+            content.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
+        }
+        fun addCard(): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(21, 30, 49))
+                    cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), Color.rgb(39, 53, 78))
+                }
+            }
+            content.addView(card, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) })
+            return card
+        }
+        fun addInput(parent: LinearLayout, caption: String, input: EditText) {
+            parent.addView(label(caption))
+            parent.addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ))
+        }
+        fun addAction(parent: LinearLayout, title: String, primary: Boolean = false, action: () -> Unit) {
+            val button = Button(this).apply {
+                text = title
+                setOnClickListener { action() }
+            }
+            buttonStyle(button, primary)
+            parent.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply { topMargin = dp(16) })
+        }
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(44, 58, 103), Color.rgb(29, 42, 72), Color.rgb(21, 30, 49))
+            ).apply { cornerRadius = dp(22).toFloat() }
+        }
+        hero.addView(TextView(this).apply {
+            text = "ADB  /  ANDROID"
+            textSize = 11f
+            letterSpacing = 0.14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(190, 204, 255))
+        })
+        hero.addView(heading("APK Installer", 28f), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        hero.addView(TextView(this).apply {
+            text = "Instala aplicaciones directamente mediante depuración inalámbrica."
+            textSize = 14f
+            setTextColor(Color.rgb(197, 208, 231))
+            setPadding(0, dp(7), 0, 0)
+        })
+        content.addView(hero)
+        addSpace(18)
+
+        val connectionCard = addCard()
+        connectionCard.addView(heading("01  ·  Conectar dispositivo"))
+        connectionCard.addView(TextView(this).apply {
+            text = "En el otro Android, activa las opciones de desarrollador y la depuración inalámbrica. Usa los datos que aparecen en «Vincular dispositivo con código»."
+            textSize = 13f
+            setTextColor(Color.rgb(160, 176, 205))
+            setPadding(0, dp(7), 0, dp(5))
+        })
+        addInput(connectionCard, "Dirección IP", host)
+        addInput(connectionCard, "Puerto de emparejamiento", pairPort)
+        addInput(connectionCard, "Código de 6 dígitos", code)
+        addAction(connectionCard, "Emparejar dispositivo", action = { pair() })
+
+        val installCard = addCard()
+        installCard.addView(heading("02  ·  Instalar APK"))
+        installCard.addView(TextView(this).apply {
+            text = "Después de emparejar, introduce el puerto principal que muestra Depuración inalámbrica."
+            textSize = 13f
+            setTextColor(Color.rgb(160, 176, 205))
+            setPadding(0, dp(7), 0, dp(5))
+        })
+        addInput(installCard, "Puerto de conexión", connectPort)
+
+        val chooseButton = Button(this).apply {
+            text = "＋   Elegir archivo APK"
+            setOnClickListener {
+                picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+            }
+        }
+        buttonStyle(chooseButton)
+        installCard.addView(chooseButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+        ).apply { topMargin = dp(16) })
+
+        val filePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 21, 37))
+                cornerRadius = dp(14).toFloat()
+            }
+        }
+        filePanel.addView(TextView(this).apply {
+            text = "ARCHIVO SELECCIONADO"
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(133, 153, 191))
+        })
+        selected.setTextColor(Color.rgb(235, 240, 252))
+        selected.textSize = 13f
+        selected.setPadding(0, dp(6), 0, 0)
+        filePanel.addView(selected)
+        installCard.addView(filePanel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
+        deleteAfter.text = "Borrar el archivo APK después de instalarlo"
+        deleteAfter.textSize = 13f
+        deleteAfter.setTextColor(Color.rgb(190, 202, 225))
+        deleteAfter.buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(145, 164, 255))
+        deleteAfter.setPadding(0, dp(8), 0, 0)
+        installCard.addView(deleteAfter)
+        addAction(installCard, "Instalar aplicación", primary = true, action = { install() })
+
+        val statusCard = addCard()
+        statusCard.addView(heading("Estado"))
+        status = TextView(this).apply {
+            text = "Listo para empezar. Empareja tu dispositivo para continuar."
+            textSize = 13f
+            setTextColor(Color.rgb(185, 202, 231))
+            setPadding(0, dp(8), 0, 0)
+        }
+        statusCard.addView(status)
+
+        content.addView(TextView(this).apply {
+            text = "APK Installer  ·  Instalación local mediante ADB"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(104, 119, 148))
+            setPadding(0, dp(6), 0, dp(8))
+        })
+        scroll.addView(content)
+        setContentView(scroll)
     }
 
     private fun report(message: String) { runOnUiThread { status.text = message } }
