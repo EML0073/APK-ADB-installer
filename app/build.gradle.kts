@@ -19,5 +19,5 @@ android {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("io.github.rhythmcache:adb-kt:1.0.0")
+    implementation("com.github.rhythmcache:adb-kt:1.0.13")
 }
