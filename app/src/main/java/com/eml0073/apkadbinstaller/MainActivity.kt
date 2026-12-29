@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
         val connectionCard = addCard()
         connectionCard.addView(heading("01  ·  Conectar dispositivo"))
         connectionCard.addView(TextView(this).apply {
-            text = "Para usar este mismo móvil, activa Depuración inalámbrica en las opciones de desarrollador y abre «Vincular dispositivo con código»."
+            text = "En este mismo móvil, ADB debe conectarse por localhost (127.0.0.1), no por la IP Wi-Fi del propio teléfono. La detección local lo configura automáticamente."
             textSize = 13f
             setTextColor(Color.rgb(160, 176, 205))
             setPadding(0, dp(7), 0, dp(5))
@@ -360,9 +360,9 @@ class MainActivity : ComponentActivity() {
                                 if (address !in localAddresses) return
                                 synchronized(found) { found.add(label) }
                                 runOnUiThread {
-                                    host.setText(address)
+                                    host.setText("127.0.0.1")
                                     field.setText(info.port.toString())
-                                    report("$label detectado en este móvil: $address:${info.port}.")
+                                    report("$label detectado. Usaremos localhost:127.0.0.1:${info.port} para conectar con el ADB de este mismo móvil.")
                                 }
                             }
                         })
@@ -484,6 +484,15 @@ class MainActivity : ComponentActivity() {
 
     private fun report(message: String) { runOnUiThread { status.text = message } }
 
+    // Si la IP introducida pertenece a este teléfono, usa loopback. Así evitamos
+    // intentar entrar al propio adbd por la interfaz Wi-Fi, que puede rechazarlo.
+    private fun resolveAdbHost(address: String): String {
+        val value = address.trim()
+        if (value == "localhost" || value == "127.0.0.1") return "127.0.0.1"
+        val ownAddresses = try { localIpAddresses() } catch (_: Exception) { emptySet() }
+        return if (value in ownAddresses) "127.0.0.1" else value
+    }
+
     // FileKeyProvider conserva la misma clave ADB entre reinicios y actualizaciones.
     // También recordamos el último dispositivo para reutilizar esa autorización.
     private fun saveDevice(address: String, port: Int?) {
@@ -506,15 +515,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pair() {
-        val address=host.text.toString().trim()
+        val enteredAddress=host.text.toString().trim()
+        val address=resolveAdbHost(enteredAddress)
         val port=pairPort.text.toString().toIntOrNull()
         val pin=code.text.toString().trim()
-        if (address.isBlank() || port==null || pin.length!=6) { report("Comprueba la IP, el puerto y el código de seis dígitos."); return }
+        if (enteredAddress.isBlank() || port==null || pin.length!=6) { report("Comprueba la IP, el puerto y el código de seis dígitos."); return }
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                report("Emparejando…")
+                report("Emparejando por ADB TLS en $address:$port…")
                 val result=AdbClient.pairTls(address, port, pin, keyProvider)
                 if (result.isSuccess) {
+                    host.setText(address)
                     saveDevice(address, connectPort.text.toString().toIntOrNull())
                     report("Emparejamiento correcto. Dispositivo y clave guardados. La próxima vez no necesitarás el código si Android mantiene la autorización. Ahora usa el puerto principal de Depuración inalámbrica.")
                 } else {
@@ -526,15 +537,17 @@ class MainActivity : ComponentActivity() {
 
     private fun install() {
         val uri=apkUri
-        val address=host.text.toString().trim()
+        val enteredAddress=host.text.toString().trim()
+        val address=resolveAdbHost(enteredAddress)
         val port=connectPort.text.toString().toIntOrNull()
         if (uri==null) { report("Selecciona un APK primero."); return }
-        if (address.isBlank() || port==null) { report("Introduce la IP y el puerto de conexión ADB."); return }
+        if (enteredAddress.isBlank() || port==null) { report("Introduce la IP y el puerto de conexión ADB."); return }
         val shouldDelete = deleteAfter.isChecked
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                report("Conectando por ADB TLS…")
+                report("Conectando por ADB TLS a $address:$port…")
                 AdbClient.connectTls(address, port, keyProvider).use { client ->
+                    host.setText(address)
                     saveDevice(address, port)
 
                     val pfd=contentResolver.openFileDescriptor(uri, "r") ?: error("No se puede leer el archivo")
