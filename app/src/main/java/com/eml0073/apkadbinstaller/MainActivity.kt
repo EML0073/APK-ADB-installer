@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     private fun field(hintText: String): EditText = EditText(this).apply {
         hint = hintText
-        singleLine = true
+        setSingleLine(true)
         textSize = 16f
         setPadding(24, 12, 24, 12)
     }
