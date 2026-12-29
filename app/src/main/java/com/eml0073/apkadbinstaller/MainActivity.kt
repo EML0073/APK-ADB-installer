@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
         val port=connectPort.text.toString().toIntOrNull()
         if (uri==null) { report("Selecciona un APK primero."); return }
         if (address.isBlank() || port==null) { report("Introduce la IP y el puerto de conexión ADB."); return }
+        val shouldDelete = deleteAfter.isChecked
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 report("Conectando por ADB TLS…")
@@ -133,12 +134,14 @@ class MainActivity : ComponentActivity() {
                     } finally { pfd.close() }
                 }
                 var deleted=false
-                if (deleteAfter.isChecked) {
+                if (shouldDelete) {
                     deleted=try { contentResolver.delete(uri, null, null)>0 } catch (_: Exception) { false }
                 }
-                report(if (deleteAfter.isChecked && !deleted) "Instalación terminada. Android no permitió borrar el APK original." else "Instalación terminada correctamente." + if (deleted) " APK original eliminado." else "")
-                apkUri=null
-                selected.text="Ningún APK seleccionado"
+                report(if (shouldDelete && !deleted) "Instalación terminada. Android no permitió borrar el APK original." else "Instalación terminada correctamente." + if (deleted) " APK original eliminado." else "")
+                runOnUiThread {
+                    apkUri=null
+                    selected.text="Ningún APK seleccionado"
+                }
             } catch (e: Exception) { report("Error de instalación: ${e.message}") }
         }
     }
