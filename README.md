@@ -15,12 +15,12 @@ Open the **Actions** tab and run **Build APK**, or push a commit to `main`. Down
 
 ## Use
 1. Enable Developer options > Wireless debugging on the Android device to be managed.
-2. Open Pair device with pairing code. Enter its IP, pairing port and six-digit code in the app.
-3. Return to the Wireless debugging screen and enter its main connection port (not the pairing port).
+2. If APK Installer is running on the same phone, use 127.0.0.1 as the host. The local-device detector fills this automatically. If you are pairing a different phone, use that phone's LAN IP.
+3. Open Pair device with pairing code and enter its pairing port and six-digit code. Then return to the Wireless debugging screen and enter its separate main connection port.
 4. Select an APK or open an APK file in the file manager and choose APK Installer.
 5. Tap Install using ADB.
 
-The app and target device must be on the same local network. The usual supported setup is installing to a separately paired Android device. Android may restrict connecting an ADB client to its own adbd instance on the same phone.
+The app and target device must be on the same local network. The app supports both same-phone and separate-device ADB TLS connections. For the same phone, connect through loopback (127.0.0.1), not the phone's Wi-Fi address; Android may reject a connection routed back through its own Wi-Fi interface. For a separate phone, use its LAN address. The app uses the standard ADB TLS pairing and transport protocol (Android 11+); Android 17 / ADB Wi-Fi 2.0 changes service discovery and network handling, not the underlying TLS ADB transport. Keep the app's target SDK below 37 unless ACCESS_LOCAL_NETWORK runtime permission support is added; Android 17 grants legacy apps with INTERNET local-network access implicitly.
 
 ## Important limitations
 - The app UI is local and can open without Internet. This initial repository version does not yet include a verified offline component updater.
