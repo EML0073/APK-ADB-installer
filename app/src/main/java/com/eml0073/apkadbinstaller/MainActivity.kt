@@ -1,8 +1,14 @@
 package com.eml0073.apkadbinstaller
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.*
 import android.graphics.Color
 import android.graphics.Typeface
@@ -19,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.NetworkInterface
 
 class MainActivity : ComponentActivity() {
     private lateinit var host: EditText
@@ -29,6 +36,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var selected: TextView
     private lateinit var deleteAfter: CheckBox
     private var apkUri: Uri? = null
+    private val discoveryListeners = mutableListOf<NsdManager.DiscoveryListener>()
+    private var multicastLock: WifiManager.MulticastLock? = null
     private val keyProvider by lazy { FileKeyProvider(File(filesDir, "adbkey")) }
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -197,12 +206,13 @@ class MainActivity : ComponentActivity() {
         val connectionCard = addCard()
         connectionCard.addView(heading("01  ·  Conectar dispositivo"))
         connectionCard.addView(TextView(this).apply {
-            text = "En el otro Android, activa las opciones de desarrollador y la depuración inalámbrica. Usa los datos que aparecen en «Vincular dispositivo con código»."
+            text = "Para usar este mismo móvil, activa Depuración inalámbrica en las opciones de desarrollador y abre «Vincular dispositivo con código»."
             textSize = 13f
             setTextColor(Color.rgb(160, 176, 205))
             setPadding(0, dp(7), 0, dp(5))
         })
-        addInput(connectionCard, "Dirección IP", host)
+        addAction(connectionCard, "Detectar este móvil automáticamente") { discoverLocalAdb() }
+        addInput(connectionCard, "Dirección IP (detección automática)", host)
         addInput(connectionCard, "Puerto de emparejamiento", pairPort)
         addInput(connectionCard, "Código de 6 dígitos", code)
         addAction(connectionCard, "Emparejar dispositivo", action = { pair() })
@@ -278,6 +288,106 @@ class MainActivity : ComponentActivity() {
         })
         scroll.addView(content)
         setContentView(scroll)
+    }
+
+    private fun localIpAddresses(): Set<String> {
+        val addresses = mutableSetOf<String>()
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return addresses
+        while (interfaces.hasMoreElements()) {
+            val networkInterface = interfaces.nextElement()
+            if (!networkInterface.isUp || networkInterface.isLoopback) continue
+            val inetAddresses = networkInterface.inetAddresses
+            while (inetAddresses.hasMoreElements()) {
+                val address = inetAddresses.nextElement()
+                if (!address.isLoopbackAddress && !address.isLinkLocalAddress) {
+                    addresses.add(address.hostAddress.substringBefore("%"))
+                }
+            }
+        }
+        return addresses
+    }
+
+    private fun stopLocalDiscovery() {
+        val manager = getSystemService(Context.NSD_SERVICE) as NsdManager
+        discoveryListeners.toList().forEach { listener ->
+            try { manager.stopServiceDiscovery(listener) } catch (_: Exception) {}
+        }
+        discoveryListeners.clear()
+        try {
+            multicastLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {}
+        multicastLock = null
+    }
+
+    private fun discoverLocalAdb() {
+        stopLocalDiscovery()
+        val localAddresses = try { localIpAddresses() } catch (_: Exception) { emptySet() }
+        if (localAddresses.isEmpty()) {
+            report("No se ha podido detectar una dirección de red local. Activa Wi-Fi y vuelve a intentarlo.")
+            return
+        }
+
+        val manager = getSystemService(Context.NSD_SERVICE) as NsdManager
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifi.createMulticastLock("APKInstallerAdbDiscovery").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        val found = mutableSetOf<String>()
+        report("Buscando los servicios ADB de este móvil…")
+
+        fun discover(type: String, field: EditText, label: String) {
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(serviceType: String) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    report("No se pudo iniciar la detección ADB (código $errorCode).")
+                    try { manager.stopServiceDiscovery(this) } catch (_: Exception) {}
+                }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    try { manager.stopServiceDiscovery(this) } catch (_: Exception) {}
+                }
+                override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (!serviceInfo.serviceType.contains(type)) return
+                    try {
+                        manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(info: NsdServiceInfo) {
+                                val address = info.host?.hostAddress?.substringBefore("%") ?: return
+                                if (address !in localAddresses) return
+                                synchronized(found) { found.add(label) }
+                                runOnUiThread {
+                                    host.setText(address)
+                                    field.setText(info.port.toString())
+                                    report("$label detectado en este móvil: $address:${info.port}.")
+                                }
+                            }
+                        })
+                    } catch (_: Exception) {}
+                }
+            }
+            discoveryListeners.add(listener)
+            try {
+                manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+            } catch (e: Exception) {
+                report("Error al buscar $label: ${e.message}")
+            }
+        }
+
+        discover("_adb-tls-pairing._tcp.", pairPort, "Puerto de emparejamiento")
+        discover("_adb-tls-connect._tcp.", connectPort, "Puerto ADB de conexión")
+
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(15000)
+            stopLocalDiscovery()
+            val result = synchronized(found) { found.toList() }
+            if (result.isEmpty()) {
+                report("No se encontró el servicio ADB de este móvil. Comprueba que Depuración inalámbrica está activada y que la pantalla de emparejamiento está abierta. Si el fabricante no anuncia el servicio local por mDNS, Android no permite obtener ese puerto automáticamente desde una app normal.")
+            } else {
+                report("Detección terminada. ${result.joinToString(" y ")}. Introduce el código que muestra Android y pulsa Emparejar si aún no lo has hecho.")
+            }
+        }
     }
 
     private fun report(message: String) { runOnUiThread { status.text = message } }
