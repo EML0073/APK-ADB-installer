@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
+        restoreSavedDevice()
         receive(intent)
     }
 
@@ -483,6 +484,27 @@ class MainActivity : ComponentActivity() {
 
     private fun report(message: String) { runOnUiThread { status.text = message } }
 
+    // FileKeyProvider conserva la misma clave ADB entre reinicios y actualizaciones.
+    // También recordamos el último dispositivo para reutilizar esa autorización.
+    private fun saveDevice(address: String, port: Int?) {
+        getSharedPreferences("adb_device", MODE_PRIVATE).edit().apply {
+            putString("host", address)
+            if (port != null) putInt("connect_port", port)
+            apply()
+        }
+    }
+
+    private fun restoreSavedDevice() {
+        val prefs = getSharedPreferences("adb_device", MODE_PRIVATE)
+        val savedHost = prefs.getString("host", null)
+        val savedPort = prefs.getInt("connect_port", -1)
+        if (!savedHost.isNullOrBlank()) {
+            host.setText(savedHost)
+            if (savedPort in 1..65535) connectPort.setText(savedPort.toString())
+            report("Dispositivo recordado: $savedHost. No necesitas volver a emparejarlo si Android conserva la autorización. Si el puerto cambia, actualízalo mediante la detección.")
+        }
+    }
+
     private fun pair() {
         val address=host.text.toString().trim()
         val port=pairPort.text.toString().toIntOrNull()
@@ -492,7 +514,12 @@ class MainActivity : ComponentActivity() {
             try {
                 report("Emparejando…")
                 val result=AdbClient.pairTls(address, port, pin, keyProvider)
-                report(if (result.isSuccess) "Emparejamiento correcto. Ahora usa el puerto principal de Depuración inalámbrica." else "Error al emparejar: ${result.exceptionOrNull()?.message}")
+                if (result.isSuccess) {
+                    saveDevice(address, connectPort.text.toString().toIntOrNull())
+                    report("Emparejamiento correcto. Dispositivo y clave guardados. La próxima vez no necesitarás el código si Android mantiene la autorización. Ahora usa el puerto principal de Depuración inalámbrica.")
+                } else {
+                    report("Error al emparejar: ${result.exceptionOrNull()?.message}")
+                }
             } catch (e: Exception) { report("Error ADB: ${e.message}") }
         }
     }
@@ -508,6 +535,8 @@ class MainActivity : ComponentActivity() {
             try {
                 report("Conectando por ADB TLS…")
                 AdbClient.connectTls(address, port, keyProvider).use { client ->
+                    saveDevice(address, port)
+
                     val pfd=contentResolver.openFileDescriptor(uri, "r") ?: error("No se puede leer el archivo")
                     try {
                         val source=RandomAccessSource.of(pfd.fileDescriptor, pfd.statSize)
