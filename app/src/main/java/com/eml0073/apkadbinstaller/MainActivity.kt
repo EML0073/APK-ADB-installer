@@ -489,7 +489,7 @@ class MainActivity : ComponentActivity() {
     private fun saveDevice(address: String, port: Int?) {
         getSharedPreferences("adb_device", MODE_PRIVATE).edit().apply {
             putString("host", address)
-            if (port != null) putInt("connect_port", port)
+            if (port != null) putInt("connect_port", port) else remove("connect_port")
             apply()
         }
     }
